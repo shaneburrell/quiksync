@@ -17,6 +17,28 @@ func TestLimiterDisabled(t *testing.T) {
 	}
 }
 
+func TestLimiterCancel(t *testing.T) {
+	l := NewLimiter(1) // 1 byte/s so Wait must sleep
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- l.Wait(ctx, 1<<20)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancelled Wait should return an error")
+		}
+		if err != context.Canceled {
+			t.Fatalf("got %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Wait did not return after cancel (timer drain/deadlock?)")
+	}
+}
+
 func TestLimiterEnforcesRate(t *testing.T) {
 	const rate = 100_000 // 100 KB/s, burst = rate
 	l := NewLimiter(rate)

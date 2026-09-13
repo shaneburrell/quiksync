@@ -60,7 +60,7 @@ check: tidy fmt vet lint test-race cover
 
 tools:
 	go install golang.org/x/tools/cmd/goimports@latest
-	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.3
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2
 
 release: build-all
 	cd dist && shasum -a 256 * > checksums.txt

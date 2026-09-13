@@ -60,7 +60,12 @@ func (l *Limiter) Wait(ctx context.Context, n int) error {
 			timer := time.NewTimer(sleep)
 			select {
 			case <-ctx.Done():
-				timer.Stop()
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
 				return ctx.Err()
 			case <-timer.C:
 			}

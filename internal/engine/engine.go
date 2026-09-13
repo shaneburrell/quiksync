@@ -450,6 +450,12 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	defer t.Stop()
 	select {
 	case <-ctx.Done():
+		if !t.Stop() {
+			select {
+			case <-t.C:
+			default:
+			}
+		}
 		return ctx.Err()
 	case <-t.C:
 		return nil

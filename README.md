@@ -46,7 +46,7 @@ Download from [Releases](https://github.com/shaneburrell/quiksync/releases) for:
 
 ### From source
 
-Requires [Go 1.22+](https://go.dev/dl/).
+Requires [Go 1.27.1+](https://go.dev/dl/) (see `go.mod`).
 
 ```bash
 go install github.com/shaneburrell/quiksync/cmd/quiksync@latest
@@ -264,7 +264,7 @@ make build
 | `make tidy` | `go mod tidy` |
 | `make test` | Unit + integration |
 | `make test-race` | Race detector |
-| `make cover` | Coverage HTML + **70%** gate on `./internal/...` |
+| `make cover` | Coverage HTML + **80%** gate on `./internal/...` |
 | `make check` | tidy → fmt → vet → lint → race → cover |
 | `make bench` | Benchmarks → `testdata/artifacts/bench.txt` |
 | `make test-efficiency` | Soak/efficiency report (not in default CI) |
