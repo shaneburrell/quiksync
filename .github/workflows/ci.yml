@@ -86,4 +86,4 @@ jobs:
         run: |
           ext=""
           if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-          go build -o "quiksync_${GOOS}_${GOARCH}${ext}" ./cmd/quiksync
+          go build -trimpath -o "quiksync_${GOOS}_${GOARCH}${ext}" ./cmd/quiksync
