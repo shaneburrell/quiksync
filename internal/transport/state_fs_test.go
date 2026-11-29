@@ -37,3 +37,162 @@ func TestWriteFileConfinedUnderRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestVerifyUnderRoot(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "nested", "file.txt")
+	if err := os.MkdirAll(filepath.Dir(inside), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyUnderRoot(root, inside); err != nil {
+		t.Fatalf("path under root: %v", err)
+	}
+	outside := t.TempDir()
+	if err := VerifyUnderRoot(root, outside); err == nil {
+		t.Fatal("expected outside path rejection")
+	}
+}
+
+func TestWriteFileAppendCreatesAndAppends(t *testing.T) {
+	root := t.TempDir()
+	rel := filepath.Join(".quiksync", "journal", "events.log")
+	if err := WriteFileAppend(root, rel, []byte("line1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFileAppend(root, rel, []byte("line2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "line1\nline2\n" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestCreateConfinedTruncates(t *testing.T) {
+	root := t.TempDir()
+	rel := filepath.Join("staging", "part.bin")
+	f, err := CreateConfined(root, rel, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("hello")); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f2, err := CreateConfined(root, rel, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f2.Write([]byte("x")); err != nil {
+		_ = f2.Close()
+		t.Fatal(err)
+	}
+	if err := f2.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "x" {
+		t.Fatalf("truncate failed: %q", got)
+	}
+}
+
+func TestAppendConfinedOpensExisting(t *testing.T) {
+	root := t.TempDir()
+	rel := "append.txt"
+	if err := WriteFile(root, rel, []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := appendConfined(root, rel, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("b")); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "ab" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestAppendConfinedCreatesMissing(t *testing.T) {
+	root := t.TempDir()
+	rel := filepath.Join("new", "file.log")
+	f, err := appendConfined(root, rel, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte("first")); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "first" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestRenameWithinRoot(t *testing.T) {
+	root := t.TempDir()
+	srcRel := filepath.Join("staging", "tmp.partial")
+	dstRel := filepath.Join("done", "file.bin")
+	if _, err := EnsureTree(root, filepath.Dir(srcRel)); err != nil {
+		t.Fatal(err)
+	}
+	srcAbs := filepath.Join(root, srcRel)
+	if err := os.WriteFile(srcAbs, []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameWithinRoot(root, srcAbs, dstRel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(srcAbs); !os.IsNotExist(err) {
+		t.Fatalf("source still exists: %v", err)
+	}
+	dstAbs := filepath.Join(root, dstRel)
+	got, err := os.ReadFile(dstAbs)
+	if err != nil || string(got) != "payload" {
+		t.Fatalf("dst=%q err=%v", got, err)
+	}
+}
+
+func TestRenameWithinRootRejectsEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	escaped := filepath.Join(outside, "x")
+	if err := os.WriteFile(escaped, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameWithinRoot(root, escaped, "ok"); err == nil {
+		t.Fatal("expected VerifyUnderRoot rejection for source outside root")
+	}
+	inside := filepath.Join(root, "inside")
+	if err := os.WriteFile(inside, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := RenameWithinRoot(root, inside, "../escape"); err == nil {
+		t.Fatal("expected dst escape rejection")
+	}
+}
