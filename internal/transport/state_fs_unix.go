@@ -54,7 +54,8 @@ func mkdirTreeAt(absRoot, rel string, perm os.FileMode) error {
 	for _, name := range parts {
 		fd, err := unix.Openat(curFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 		if err != nil {
-			if err == unix.ENOENT {
+			switch err {
+			case unix.ENOENT:
 				if cerr := unix.Mkdirat(curFD, name, uint32(perm&os.ModePerm)); cerr != nil {
 					if closeCur {
 						_ = unix.Close(curFD)
@@ -68,12 +69,12 @@ func mkdirTreeAt(absRoot, rel string, perm os.FileMode) error {
 					}
 					return err
 				}
-			} else if err == unix.ENOTDIR || err == unix.ELOOP {
+			case unix.ENOTDIR, unix.ELOOP:
 				if closeCur {
 					_ = unix.Close(curFD)
 				}
 				return fmt.Errorf("path component is not a directory: %q", name)
-			} else {
+			default:
 				if closeCur {
 					_ = unix.Close(curFD)
 				}
