@@ -61,6 +61,9 @@ type Header struct {
 
 const maxMessageBytes = 64 << 20
 
+// MaxAuthHelloBytes caps the first Hello frame so unauthenticated peers cannot force large allocations.
+const MaxAuthHelloBytes = 8 << 10
+
 func WriteMsg(w io.Writer, typ MsgType, payload []byte) error {
 	if len(payload) > maxMessageBytes {
 		return fmt.Errorf("message too large: %d", len(payload))
@@ -79,13 +82,18 @@ func WriteMsg(w io.Writer, typ MsgType, payload []byte) error {
 }
 
 func ReadMsg(r io.Reader) (MsgType, []byte, error) {
+	return ReadMsgLimit(r, maxMessageBytes)
+}
+
+// ReadMsgLimit reads a framed message with an explicit payload size cap.
+func ReadMsgLimit(r io.Reader, max uint32) (MsgType, []byte, error) {
 	var hdr [5]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
 		return 0, nil, err
 	}
 	typ := MsgType(hdr[0])
 	n := binary.BigEndian.Uint32(hdr[1:])
-	if n > maxMessageBytes {
+	if n > max {
 		return 0, nil, fmt.Errorf("message too large: %d", n)
 	}
 	buf := make([]byte, n)

@@ -19,7 +19,10 @@ import (
 	"github.com/shaneburrell/quiksync/internal/transport/local"
 )
 
-const maxConcurrentStreams = 64
+const (
+	maxConcurrentStreams     = 64
+	maxConcurrentConnections = 64
+)
 
 // IsLoopbackListen reports whether listen is a loopback host:port.
 // Empty host (":4242") is not loopback — it binds all interfaces.
@@ -63,17 +66,28 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 	defer func() { _ = ln.Close() }()
 
 	var wg sync.WaitGroup
+	connSem := make(chan struct{}, maxConcurrentConnections)
 	for {
 		conn, err := ln.Accept(ctx)
 		if err != nil {
 			wg.Wait()
 			return err
 		}
+		select {
+		case connSem <- struct{}{}:
+		case <-ctx.Done():
+			_ = conn.CloseWithError(0, "server shutting down")
+			wg.Wait()
+			return ctx.Err()
+		}
 		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			handleConn(ctx, conn, cfg)
-		}()
+		go func(c *quic.Conn) {
+			defer func() {
+				<-connSem
+				wg.Done()
+			}()
+			handleConn(ctx, c, cfg)
+		}(conn)
 	}
 }
 

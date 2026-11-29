@@ -46,9 +46,11 @@ func TestJournalPutMapOnlyAfterDurableWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Make the journal path a directory so OpenFile fails.
-	j.path = filepath.Join(root, "not-a-file")
-	if err := os.MkdirAll(j.path, 0o755); err != nil {
+	// Replace the journal file with a directory so confined append fails.
+	if err := os.Remove(j.path); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(j.path, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	err = j.Put(Entry{JobID: "dur", RelPath: "x.txt", Status: StatusComplete})

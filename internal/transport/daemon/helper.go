@@ -41,7 +41,7 @@ func authTokenOK(got, want string) bool {
 
 // RunRemoteHelperOpts serves the framed protocol with options.
 func RunRemoteHelperOpts(ctx context.Context, r io.Reader, w io.Writer, opts HelperOptions) error {
-	typ, payload, err := protocol.ReadMsg(r)
+	typ, payload, err := protocol.ReadMsgLimit(r, protocol.MaxAuthHelloBytes)
 	if err != nil {
 		return err
 	}

@@ -28,16 +28,17 @@ type cachedChunk struct {
 
 // Cache stores destination file signatures under dest/.quiksync/index/.
 type Cache struct {
-	mu  sync.Mutex
-	dir string
+	mu   sync.Mutex
+	root string
+	dir  string
 }
 
 func Open(destRoot string) (*Cache, error) {
-	dir := filepath.Join(destRoot, ".quiksync", "index")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := transport.EnsureTree(destRoot, filepath.Join(".quiksync", "index"))
+	if err != nil {
 		return nil, err
 	}
-	return &Cache{dir: dir}, nil
+	return &Cache{root: destRoot, dir: dir}, nil
 }
 
 func (c *Cache) pathFor(rel string) (string, error) {
@@ -87,18 +88,25 @@ func (c *Cache) Put(rel string, size int64, modNano int64, avgSize uint32, sig c
 	for _, ch := range sig.Chunks {
 		cs.Chunks = append(cs.Chunks, cachedChunk{Offset: ch.Offset, Length: ch.Length, Digest: ch.Digest})
 	}
-	path, err := c.pathFor(rel)
-	if err != nil {
+	if _, err := c.pathFor(rel); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	relCache := cacheRelPath(rel)
+	parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(relCache)))
+	if parent != "." {
+		if _, err := transport.EnsureTree(c.root, parent); err != nil {
+			return err
+		}
 	}
 	b, err := json.Marshal(cs)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, b, 0o644)
+	return transport.WriteFile(c.root, relCache, b, 0o644)
+}
+
+func cacheRelPath(rel string) string {
+	return ".quiksync/index/" + filepath.ToSlash(rel) + ".json"
 }
 
 // Delete removes a cached signature for rel (best-effort; missing is ok).

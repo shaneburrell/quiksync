@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/shaneburrell/quiksync/internal/transport"
 )
 
 type Status string
@@ -38,6 +40,8 @@ type Entry struct {
 // Journal is an append-friendly JSONL store under dest/.quiksync/journal/.
 type Journal struct {
 	mu           sync.Mutex
+	root         string
+	journalRel   string
 	path         string
 	by           map[string]Entry
 	CorruptLines int
@@ -71,12 +75,13 @@ func Open(destRoot, jobID string) (*Journal, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(destRoot, ".quiksync", "journal")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := transport.EnsureTree(destRoot, filepath.Join(".quiksync", "journal"))
+	if err != nil {
 		return nil, err
 	}
+	journalRel := filepath.Join(".quiksync", "journal", safe+".jsonl")
 	path := filepath.Join(dir, safe+".jsonl")
-	j := &Journal{path: path, by: map[string]Entry{}}
+	j := &Journal{root: destRoot, journalRel: journalRel, path: path, by: map[string]Entry{}}
 	if err := j.load(); err != nil {
 		return nil, err
 	}
@@ -84,7 +89,7 @@ func Open(destRoot, jobID string) (*Journal, error) {
 }
 
 func (j *Journal) load() error {
-	f, err := os.Open(j.path)
+	f, err := transport.OpenConfined(j.root, j.journalRel)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -123,20 +128,12 @@ func (j *Journal) Put(e Entry) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	e.UpdatedAt = time.Now().UTC()
-	f, err := os.OpenFile(j.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	line, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(f)
-	if err := enc.Encode(e); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
+	line = append(line, '\n')
+	if err := transport.WriteFileAppend(j.root, j.journalRel, line, 0o644); err != nil {
 		return err
 	}
 	// Update in-memory map only after durable append succeeds.

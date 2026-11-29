@@ -22,8 +22,8 @@ type Transport struct {
 	nfs  bool
 }
 
-// renameFile is replaceable by tests to exercise the cross-device fallback.
-var renameFile = os.Rename
+// renameWithinRoot is replaceable by tests to exercise the cross-device fallback.
+var renameWithinRoot = transport.RenameWithinRoot
 
 func New(root string) (*Transport, error) {
 	return open(root, true)
@@ -135,7 +135,7 @@ func (t *Transport) Chmod(ctx context.Context, rel string, mode os.FileMode) err
 	if err != nil {
 		return err
 	}
-	return os.Chmod(p, mode&^os.ModeType)
+	return os.Chmod(p, transport.FileModePerm(mode))
 }
 
 func (t *Transport) ReadLink(ctx context.Context, rel string) (string, error) {
@@ -198,6 +198,8 @@ func (t *Transport) GetSignature(ctx context.Context, rel string) (chunk.FileSig
 }
 
 type writeSession struct {
+	root       string
+	rel        string
 	destAbs    string
 	tempAbs    string
 	f          *os.File
@@ -214,17 +216,29 @@ func (t *Transport) BeginWrite(ctx context.Context, rel string, size int64) (tra
 	if err != nil {
 		return nil, err
 	}
-	// Prefer staging beside dest for same-directory rename (important on NFS).
-	tmpDir := filepath.Join(filepath.Dir(dest), ".quiksync.tmp")
-	if err := ensureStagingDir(tmpDir); err != nil {
-		tmpDir = filepath.Join(t.root, ".quiksync.tmp")
-		if err := ensureStagingDir(tmpDir); err != nil {
+	parentRel := filepath.ToSlash(filepath.Dir(filepath.FromSlash(rel)))
+	var tmpDir string
+	if parentRel != "." {
+		tmpRel := filepath.Join(parentRel, ".quiksync.tmp")
+		tmpDir, err = transport.EnsureTree(t.root, tmpRel)
+		if err != nil {
+			tmpDir = ""
+		}
+	}
+	if tmpDir == "" {
+		tmpDir, err = transport.EnsureTree(t.root, ".quiksync.tmp")
+		if err != nil {
 			return nil, err
 		}
 	}
-	_ = gcStaging(tmpDir)
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	if err := ensureStagingDir(tmpDir); err != nil {
 		return nil, err
+	}
+	_ = gcStaging(tmpDir)
+	if parentRel != "." {
+		if _, err := transport.EnsureTree(t.root, parentRel); err != nil {
+			return nil, err
+		}
 	}
 	// Unique per-session name: never unlink a peer writer's staging file.
 	f, err := os.CreateTemp(tmpDir, "qs-*.partial")
@@ -239,7 +253,7 @@ func (t *Transport) BeginWrite(ctx context.Context, rel string, size int64) (tra
 			return nil, err
 		}
 	}
-	ws := &writeSession{destAbs: dest, tempAbs: tmp, f: f, size: size, nfs: t.nfs}
+	ws := &writeSession{root: t.root, rel: rel, destAbs: dest, tempAbs: tmp, f: f, size: size, nfs: t.nfs}
 	if st, err := os.Lstat(dest); err == nil && st.Mode().IsRegular() {
 		old, err := transport.OpenConfined(t.root, rel)
 		if err == nil {
@@ -380,8 +394,9 @@ func (w *writeSession) Commit(ctx context.Context, expected chunk.Digest, mode o
 		_ = w.old.Close()
 		w.old = nil
 	}
-	if mode != 0 {
-		if err := os.Chmod(w.tempAbs, mode&^os.ModeType); err != nil {
+	perm := transport.FileModePerm(mode)
+	if perm != 0 {
+		if err := os.Chmod(w.tempAbs, perm); err != nil {
 			return fmt.Errorf("chmod: %w", err)
 		}
 	}
@@ -390,11 +405,11 @@ func (w *writeSession) Commit(ctx context.Context, expected chunk.Digest, mode o
 			return fmt.Errorf("chtimes: %w", err)
 		}
 	}
-	if err := renameFile(w.tempAbs, w.destAbs); err != nil {
+	if err := renameWithinRoot(w.root, w.tempAbs, w.rel); err != nil {
 		if !errors.Is(err, syscall.EXDEV) {
 			return err
 		}
-		if err := copyAcrossDevices(w.tempAbs, w.destAbs, mode, modTime); err != nil {
+		if err := copyAcrossDevices(w.root, w.tempAbs, w.rel, mode, modTime); err != nil {
 			return err
 		}
 		if err := os.Remove(w.tempAbs); err != nil {
@@ -409,13 +424,17 @@ func (w *writeSession) Commit(ctx context.Context, expected chunk.Digest, mode o
 	return nil
 }
 
-func copyAcrossDevices(src, dst string, mode os.FileMode, modTime time.Time) error {
+func copyAcrossDevices(root, src, dstRel string, mode os.FileMode, modTime time.Time) error {
+	if err := transport.VerifyUnderRoot(root, src); err != nil {
+		return err
+	}
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode&^os.ModeType)
+	perm := transport.FileModePerm(mode)
+	out, err := transport.CreateConfined(root, dstRel, perm)
 	if err != nil {
 		return err
 	}
@@ -427,16 +446,21 @@ func copyAcrossDevices(src, dst string, mode os.FileMode, modTime time.Time) err
 		_ = out.Close()
 		return err
 	}
+	dstAbs, err := transport.Confine(root, dstRel)
+	if err != nil {
+		_ = out.Close()
+		return err
+	}
 	if err := out.Close(); err != nil {
 		return err
 	}
-	if mode != 0 {
-		if err := os.Chmod(dst, mode&^os.ModeType); err != nil {
+	if perm != 0 {
+		if err := os.Chmod(dstAbs, perm); err != nil {
 			return err
 		}
 	}
 	if !modTime.IsZero() {
-		return os.Chtimes(dst, modTime, modTime)
+		return os.Chtimes(dstAbs, modTime, modTime)
 	}
 	return nil
 }

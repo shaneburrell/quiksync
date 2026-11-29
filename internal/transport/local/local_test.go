@@ -192,7 +192,11 @@ func TestBeginWriteRejectsStagingDirSymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = tr.BeginWrite(context.Background(), "evil.txt", 4)
-	if err == nil || !strings.Contains(err.Error(), "symlink") {
+	if err == nil {
+		t.Fatalf("expected staging dir symlink rejection, got %v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "symlink") && !strings.Contains(msg, "not a directory") {
 		t.Fatalf("expected staging dir symlink rejection, got %v", err)
 	}
 }
@@ -292,9 +296,9 @@ func TestWriteRejectsDestinationRangeAndCrossDeviceFallback(t *testing.T) {
 		t.Fatal("expected write range rejection")
 	}
 
-	originalRename := renameFile
-	renameFile = func(_, _ string) error { return syscall.EXDEV }
-	t.Cleanup(func() { renameFile = originalRename })
+	originalRename := renameWithinRoot
+	renameWithinRoot = func(root, _, _ string) error { return syscall.EXDEV }
+	t.Cleanup(func() { renameWithinRoot = originalRename })
 
 	data := []byte("abc")
 	if err := ws.WriteChunk(ctx, 0, compress.CodecNone, len(data), data); err != nil {
@@ -403,7 +407,7 @@ func TestCopyAcrossDevicesDefaultsAndErrors(t *testing.T) {
 	if err := os.WriteFile(src, []byte("copy"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyAcrossDevices(src, dst, 0, time.Time{}); err != nil {
+	if err := copyAcrossDevices(dir, src, "dst", 0, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(dst, 0o600); err != nil {
@@ -413,7 +417,7 @@ func TestCopyAcrossDevicesDefaultsAndErrors(t *testing.T) {
 	if err != nil || string(got) != "copy" {
 		t.Fatalf("copied=%q err=%v", got, err)
 	}
-	if err := copyAcrossDevices(filepath.Join(dir, "missing"), dst, 0, time.Time{}); err == nil {
+	if err := copyAcrossDevices(dir, filepath.Join(dir, "missing"), "dst", 0, time.Time{}); err == nil {
 		t.Fatal("expected missing source error")
 	}
 }
@@ -498,7 +502,7 @@ func TestLocalOperationErrors(t *testing.T) {
 	if _, err := tr.BeginWrite(ctx, "blocked/child", 1); err == nil {
 		t.Fatal("expected blocked destination parent error")
 	}
-	if err := copyAcrossDevices(filepath.Join(root, "blocked"), root, 0o600, time.Time{}); err == nil {
-		t.Fatal("expected destination directory error")
+	if err := copyAcrossDevices(root, filepath.Join(root, "blocked"), "blocked/nested", 0o600, time.Time{}); err == nil {
+		t.Fatal("expected error when destination parent is not a directory")
 	}
 }
