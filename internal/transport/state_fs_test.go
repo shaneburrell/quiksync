@@ -23,6 +23,39 @@ func TestEnsureTreeRejectsQuiksyncSymlink(t *testing.T) {
 	}
 }
 
+func TestEnsureTreeRootAndEscape(t *testing.T) {
+	root := t.TempDir()
+	if _, err := EnsureTree(root, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureTree(root, "."); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsureTree(root, "../escape"); err == nil {
+		t.Fatal("expected escape rejection")
+	}
+	missingRoot := filepath.Join(t.TempDir(), "new-root")
+	if _, err := EnsureTree(missingRoot, filepath.Join("a", "b")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(missingRoot, "a", "b")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConfinedWritesRejectEscape(t *testing.T) {
+	root := t.TempDir()
+	if err := WriteFile(root, "../escape.txt", []byte("x"), 0o644); err == nil {
+		t.Fatal("expected WriteFile escape rejection")
+	}
+	if err := WriteFileAppend(root, "../escape.txt", []byte("x"), 0o644); err == nil {
+		t.Fatal("expected WriteFileAppend escape rejection")
+	}
+	if _, err := CreateConfined(root, "../escape.txt", 0o644); err == nil {
+		t.Fatal("expected CreateConfined escape rejection")
+	}
+}
+
 func TestWriteFileConfinedUnderRoot(t *testing.T) {
 	root := t.TempDir()
 	rel := filepath.Join(".quiksync", "index", "a.json")
@@ -69,6 +102,45 @@ func TestCanonicalPathResolvesMissingLeaf(t *testing.T) {
 	}
 	if err := mustUnder(wantRoot, got); err != nil {
 		t.Fatalf("canonical missing path %q not under %q: %v", got, wantRoot, err)
+	}
+
+	nestedMissing := filepath.Join(root, "no-such-dir", "also-missing", "file.txt")
+	got, err = canonicalPath(nestedMissing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mustUnder(wantRoot, got); err != nil {
+		t.Fatalf("canonical nested missing path %q not under %q: %v", got, wantRoot, err)
+	}
+
+	existing := filepath.Join(root, "nested", "present.txt")
+	if err := os.WriteFile(existing, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := canonicalPath(existing); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyUnderRoot(root, existing); err != nil {
+		t.Fatalf("existing path under root: %v", err)
+	}
+}
+
+func TestCanonicalPathDanglingSymlink(t *testing.T) {
+	root := t.TempDir()
+	link := filepath.Join(root, "dangling")
+	if err := os.Symlink(filepath.Join(root, "missing-target"), link); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	got, err := canonicalPath(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoot, err := canonicalPath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mustUnder(wantRoot, got); err != nil {
+		t.Fatalf("dangling symlink %q not under %q: %v", got, wantRoot, err)
 	}
 }
 
