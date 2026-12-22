@@ -168,16 +168,13 @@ func RenameWithinRoot(root, oldAbs, dstRel string) error {
 
 // VerifyUnderRoot reports whether absPath resolves under root.
 func VerifyUnderRoot(root, absPath string) error {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := canonicalPath(root)
 	if err != nil {
 		return err
 	}
-	if r, err := filepath.EvalSymlinks(absRoot); err == nil {
-		absRoot = r
-	}
-	resolved := absPath
-	if r, err := filepath.EvalSymlinks(resolved); err == nil {
-		resolved = r
+	resolved, err := canonicalPath(absPath)
+	if err != nil {
+		return err
 	}
 	return mustUnder(absRoot, resolved)
 }

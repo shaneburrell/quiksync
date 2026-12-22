@@ -53,6 +53,25 @@ func TestVerifyUnderRoot(t *testing.T) {
 	}
 }
 
+func TestCanonicalPathResolvesMissingLeaf(t *testing.T) {
+	root := t.TempDir()
+	missing := filepath.Join(root, "nested", "missing.txt")
+	if err := os.MkdirAll(filepath.Dir(missing), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := canonicalPath(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRoot, err := canonicalPath(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mustUnder(wantRoot, got); err != nil {
+		t.Fatalf("canonical missing path %q not under %q: %v", got, wantRoot, err)
+	}
+}
+
 func TestWriteFileAppendCreatesAndAppends(t *testing.T) {
 	root := t.TempDir()
 	rel := filepath.Join(".quiksync", "journal", "events.log")
