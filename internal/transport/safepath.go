@@ -129,3 +129,36 @@ func mustUnder(absRoot, absPath string) error {
 	}
 	return nil
 }
+
+// canonicalPath returns an absolute path with symlinks resolved for the longest
+// existing prefix. Missing suffix components are rejoined so a path that does
+// not exist yet still compares equal to a resolved root. This matters on
+// platforms where the temp directory itself is reached through a symlink
+// (macOS /var -> /private/var).
+func canonicalPath(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved, nil
+	}
+	var missing []string
+	cur := abs
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs, nil
+		}
+		missing = append(missing, filepath.Base(cur))
+		cur = parent
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err != nil {
+			continue
+		}
+		for i := len(missing) - 1; i >= 0; i-- {
+			resolved = filepath.Join(resolved, missing[i])
+		}
+		return resolved, nil
+	}
+}

@@ -46,7 +46,7 @@ Download from [Releases](https://github.com/shaneburrell/quiksync/releases) for:
 
 ### From source
 
-Requires [Go 1.27.1+](https://go.dev/dl/) (see `go.mod`).
+Requires [Go 1.27.5+](https://go.dev/dl/) (see `go.mod`).
 
 ```bash
 go install github.com/shaneburrell/quiksync/cmd/quiksync@latest

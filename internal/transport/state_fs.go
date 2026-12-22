@@ -96,21 +96,9 @@ func WriteFile(root, rel string, data []byte, perm os.FileMode) error {
 	return os.WriteFile(p, data, FileModePerm(perm))
 }
 
-// WriteFileAppend appends data to root/rel.
+// WriteFileAppend appends data to root/rel, creating the file when missing.
 func WriteFileAppend(root, rel string, data []byte, perm os.FileMode) error {
-	if _, err := Confine(root, rel); err != nil {
-		if _, err2 := SafeJoin(root, rel); err2 != nil {
-			return err
-		}
-	}
-	p, err := SafeJoin(root, rel)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, FileModePerm(perm))
+	f, err := appendConfined(root, rel, perm)
 	if err != nil {
 		return err
 	}
@@ -119,6 +107,22 @@ func WriteFileAppend(root, rel string, data []byte, perm os.FileMode) error {
 		return err
 	}
 	return f.Sync()
+}
+
+func appendConfined(root, rel string, perm os.FileMode) (*os.File, error) {
+	if _, err := Confine(root, rel); err != nil {
+		if _, err2 := SafeJoin(root, rel); err2 != nil {
+			return nil, err
+		}
+	}
+	p, err := SafeJoin(root, rel)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, FileModePerm(perm))
 }
 
 // CreateConfined creates or truncates root/rel for writing.
@@ -168,16 +172,13 @@ func RenameWithinRoot(root, oldAbs, dstRel string) error {
 
 // VerifyUnderRoot reports whether absPath resolves under root.
 func VerifyUnderRoot(root, absPath string) error {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := canonicalPath(root)
 	if err != nil {
 		return err
 	}
-	if r, err := filepath.EvalSymlinks(absRoot); err == nil {
-		absRoot = r
-	}
-	resolved := absPath
-	if r, err := filepath.EvalSymlinks(resolved); err == nil {
-		resolved = r
+	resolved, err := canonicalPath(absPath)
+	if err != nil {
+		return err
 	}
 	return mustUnder(absRoot, resolved)
 }

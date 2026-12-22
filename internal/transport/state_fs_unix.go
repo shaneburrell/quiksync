@@ -261,10 +261,15 @@ func verifyOpenedUnder(absRoot string, f *os.File) error {
 	if err != nil {
 		return err
 	}
-	if r, err := filepath.EvalSymlinks(resolved); err == nil {
-		resolved = r
+	canonRoot, err := canonicalPath(absRoot)
+	if err != nil {
+		return err
 	}
-	return mustUnder(absRoot, resolved)
+	canonResolved, err := canonicalPath(resolved)
+	if err != nil {
+		return err
+	}
+	return mustUnder(canonRoot, canonResolved)
 }
 
 // RenameWithinRoot renames oldAbs to root/dstRel using renameat under the root directory fd.
@@ -281,15 +286,16 @@ func RenameWithinRoot(root, oldAbs, dstRel string) error {
 			return err
 		}
 	}
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := canonicalPath(root)
 	if err != nil {
 		return err
 	}
-	if r, err := filepath.EvalSymlinks(absRoot); err == nil {
-		absRoot = r
+	oldCanon, err := canonicalPath(oldAbs)
+	if err != nil {
+		return err
 	}
-	oldRel, err := filepath.Rel(absRoot, oldAbs)
-	if err != nil || strings.HasPrefix(oldRel, "..") {
+	oldRel, err := filepath.Rel(absRoot, oldCanon)
+	if err != nil || oldRel == ".." || strings.HasPrefix(oldRel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("temp escapes root")
 	}
 	oldRel = filepath.ToSlash(oldRel)
@@ -320,16 +326,13 @@ func RenameWithinRoot(root, oldAbs, dstRel string) error {
 
 // VerifyUnderRoot reports whether absPath resolves under root.
 func VerifyUnderRoot(root, absPath string) error {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := canonicalPath(root)
 	if err != nil {
 		return err
 	}
-	if r, err := filepath.EvalSymlinks(absRoot); err == nil {
-		absRoot = r
-	}
-	resolved := absPath
-	if r, err := filepath.EvalSymlinks(resolved); err == nil {
-		resolved = r
+	resolved, err := canonicalPath(absPath)
+	if err != nil {
+		return err
 	}
 	return mustUnder(absRoot, resolved)
 }
